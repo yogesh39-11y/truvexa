@@ -4,3 +4,4 @@ pytesseract
 pillow
 pymupdf
 python-docx
+sqlalchemy
