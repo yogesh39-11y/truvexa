@@ -1,21 +1,31 @@
-import pytesseract
-import requests
 import streamlit as st
 
+from extract import MAX_MB, FileError, read_document
+
+st.set_page_config(page_title="TruVexa", page_icon="✅")
 st.title("TruVexa")
 st.caption("AI Writes. TruVexa Verifies.")
 
-if st.button("Run setup check"):
+st.subheader("Upload a document")
+file = st.file_uploader(f"PDF or DOCX, up to {MAX_MB} MB", type=["pdf", "docx"])
+
+if file:
+    data = file.getvalue()
+    st.write(f"**File:** {file.name} ({len(data) / 1024:.0f} KB)")
     try:
-        st.success(f"OCR ready: {pytesseract.get_tesseract_version()}")
-    except Exception as e:
-        st.error(f"OCR missing: {e}")
-    try:
-        r = requests.get(
-            "https://api.crossref.org/works/10.1038/nature14539",
-            timeout=15)
-        r.raise_for_status()
-        title = r.json()["message"]["title"][0]
-        st.success(f"Crossref ready: {title}")
-    except Exception as e:
-        st.error(f"Crossref failed: {e}")
+        with st.spinner("Reading your document..."):
+            result = read_document(file.name, data)
+    except FileError as error:
+        st.error(str(error))
+    else:
+        st.success("Text read successfully")
+        st.write(f"**Type:** {result['type']}")
+        if result["pages"]:
+            st.write(f"**Pages:** {result['pages']}")
+        if result["ocr_pages"]:
+            numbers = ", ".join(map(str, result["ocr_pages"]))
+            st.info(f"OCR was used on page(s): {numbers}")
+        if result["skipped_pages"]:
+            st.warning(f"Too many scanned pages. Not read: {result['skipped_pages']}")
+        st.write(f"**Characters found:** {len(result['text'])}")
+        st.text_area("Extracted text", result["text"], height=300)
