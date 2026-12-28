@@ -77,6 +77,7 @@ def _from_crossref(item):
             years.add(int(parts[0][0]))
     return {
         "source": "Crossref",
+        "type": item.get("type") or "",
         "title": _clean(title),
         "full_title": _clean(f"{title}: {subtitle}" if subtitle else title),
         "authors": [p.get("family") or p.get("name") or "" for p in people],
@@ -129,6 +130,7 @@ def _arxiv_get(params):
                  for a in entry.findall("a:author", ATOM)]
         records.append({
             "source": "arXiv",
+            "type": "preprint",
             "title": title,
             "full_title": title,
             "authors": names,

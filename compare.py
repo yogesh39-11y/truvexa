@@ -98,6 +98,18 @@ def _is_weak(ref, record):
             or (gap is not None and gap > 1))
 
 
+PUBLISHER = re.compile(
+    r"\b(?:Press|Publishing|Publishers?|Books|Pearson|Routledge|Wiley|Pergamon|"
+    r"Longman|McGraw[ -]?Hill|Emerald|Authentik)\b|^[A-Z][A-Za-z .\-]+: [A-Z]")
+VOLUME = re.compile(r"\d+\s*\(\d+|,\s*\d+,\s*\d+\s*[-–]\s*\d+|\bvol\.", re.I)
+
+
+def is_book(ref):
+    """True if the reference looks like a whole book, not a journal article."""
+    return bool(ref["venue"] and PUBLISHER.search(ref["venue"])
+                and not VOLUME.search(ref["raw"]))
+
+
 def _result(status, reasons, record=None):
     return {"status": status, "reasons": reasons, "record": record}
 
@@ -149,6 +161,17 @@ def check(ref, email="", api=sources):
         if best is None or _is_weak(ref, best):
             found = found + (ask(api.arxiv_search, title) or [])
             best = max(found, key=lambda r: _rank(ref, r), default=None)
+        if best is not None and is_book(ref):
+            # A journal article with a book's title is usually a book review
+            books = [r for r in found if r.get("type") != "journal-article"
+                     and title_score(title, r) >= 85]
+            if books:
+                best = max(books, key=lambda r: _rank(ref, r))
+            elif (best.get("type") == "journal-article"
+                  and title_score(title, best) >= 60):
+                return _result(REVIEW, failed + [
+                    "This looks like a book, but only a journal article with a "
+                    "similar title was found. It may be a review of the book."], best)
         if best is None or title_score(title, best) < 60:
             if failed:
                 return _result(REVIEW, failed + ["Please try again later."])
@@ -167,6 +190,13 @@ def _judge(ref, record, by_identifier, doi, notes):
     if not by_identifier and score < 85:
         return _result(REVIEW, notes + [
             f"Only a similar title was found (title match {score}%)."], record)
+
+    # Books are reprinted: another year often means another edition
+    if (not by_identifier and is_book(ref) and gap is not None and gap > 1
+            and authors is not None and authors >= 0.5):
+        return _result(REVIEW, notes + [
+            f"This may be a different edition of the book: your reference says "
+            f"{ref['year']}, the record says {newest}."], record)
 
     wrong = []
     if gap is not None and gap > 1:
