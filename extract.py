@@ -1,6 +1,8 @@
 """Phase 1: check an uploaded file and read its text."""
 import io
+import re
 import zipfile
+from collections import Counter
 
 import pymupdf
 import pytesseract
@@ -68,8 +70,32 @@ def _read_pdf(data):
             "pages": doc.page_count,
             "ocr_pages": ocr_pages,
             "skipped_pages": skipped,
-            "text": "\n".join(pages),
+            "text": "\n".join(_remove_headers(pages)),
         }
+
+
+def _remove_headers(pages):
+    """Drop lines repeated at the top or bottom of many pages."""
+    def key(line):
+        return re.sub(r"\d+", "#", " ".join(line.split()))
+
+    def edges(lines):
+        filled = [i for i, line in enumerate(lines) if line.strip()]
+        return set(filled[:3] + filled[-3:])
+
+    split = [page.split("\n") for page in pages]
+    counts = Counter()
+    for lines in split:
+        counts.update({key(lines[i]) for i in edges(lines)})
+    needed = max(3, len(pages) // 2)
+    repeated = {k for k, n in counts.items() if n >= needed}
+    cleaned = []
+    for lines in split:
+        edge = edges(lines)
+        cleaned.append("\n".join(
+            line for i, line in enumerate(lines)
+            if not (i in edge and key(line) in repeated)))
+    return cleaned
 
 
 def _ocr_page(page):

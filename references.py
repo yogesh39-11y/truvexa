@@ -6,7 +6,8 @@ HEADING = re.compile(
     r"reference list|literature cited)\s*:?\s*$", re.I)
 END = re.compile(
     r"^\s*(?:(?:\d+|[IVXL]+|[A-Z])\.?\s+)?(?:appendix|appendices|annexure|"
-    r"acknowledge?ments?|author biograph\w*|about the authors?)\b.{0,60}$", re.I)
+    r"acknowledge?ments?|author biograph\w*|about the authors?)\b.{0,60}$"
+    r"|^\s*(?:end ?notes|foot ?notes|notes)\s*:?\s*$", re.I)
 NUMBER = re.compile(r"^\s*(?:\[(\d{1,3})\]|(\d{1,3})[.)](?=\s))\s*")
 # A line that begins like "LeCun, Y." or "LeCun, Yann"
 AUTHOR_START = re.compile(
@@ -49,15 +50,24 @@ def split_entries(lines, file_type):
     if numbered:
         return numbered
 
-    filled = [line for line in lines if line]
+    filled = []
+    for line in lines:
+        # In an unnumbered list, a line starting "[1]" or "1." begins the notes
+        match = NUMBER.match(line)
+        if match and (match.group(1) or match.group(2)) == "1":
+            break
+        if line:
+            filled.append(line)
     if file_type == "DOCX":  # Word keeps one reference in one paragraph
         return [_join([line]) for line in filled if len(line) > 20]
 
     entries, current = [], []
-    for line in filled:
+    for index, line in enumerate(filled):
         so_far = _join(current) if current else ""
         complete = YEAR.search(so_far) and re.search(r"(\.|/\S+|\d)$", so_far)
-        if current and complete and AUTHOR_START.match(line):
+        # Justified text can put each word on its own line, so look ahead
+        ahead = " ".join(filled[index:index + 4])
+        if current and complete and AUTHOR_START.match(ahead):
             entries.append(so_far)
             current = []
         current.append(line)
@@ -67,6 +77,10 @@ def split_entries(lines, file_type):
 
 
 def _split_numbered(lines):
+    first = [NUMBER.match(line) for line in [x for x in lines if x][:3]]
+    if not any(m and (m.group(1) or m.group(2)) == "1" for m in first):
+        return []  # the reference list itself is not numbered
+
     entries, current, expected = [], [], None
     for line in lines:
         match = NUMBER.match(line)
@@ -77,6 +91,8 @@ def _split_numbered(lines):
                 entries.append(_join(current))
             current = [line[match.end():]]
             expected = number + 1
+        elif number == 1 and line.lstrip().startswith("["):
+            break  # numbering started again: these are notes
         elif current and line:
             current.append(line)
     if current:
@@ -109,6 +125,7 @@ def parse(raw):
     clean = DOI.sub(" ", clean)
     clean = re.sub(r"\b(?:doi|available(?: online)?(?: at)?)\s*:?\s*(?=[\s.,]|$)",
                    " ", clean, flags=re.I)
+    clean = re.sub(r"\bretrieved\b.*$", " ", clean, flags=re.I)  # access date
     clean = re.sub(r"\[online\]\.?", " ", clean, flags=re.I)
     clean = re.sub(r"\s+", " ", clean).strip()
 
